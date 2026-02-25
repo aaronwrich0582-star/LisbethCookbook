@@ -14,6 +14,15 @@ interface Recipe {
   image?: string;
 }
 
+type GeneratedRecipeResponse = {
+  title: string;
+  time: string;
+  servings: string;
+  ingredients: string[];
+  instructions: string[];
+  categories: string[];
+};
+
 const recipes: Recipe[] = [
   {
     id: 1,
@@ -266,10 +275,42 @@ export default function Home() {
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [expandedCategory, setExpandedCategory] = useState<string | null>(null);
   const [lightboxImage, setLightboxImage] = useState<number | null>(null);
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [aiDessertType, setAiDessertType] = useState<string>('');
+  const [aiIngredients, setAiIngredients] = useState<string>('');
+  const [aiDietaryNotes, setAiDietaryNotes] = useState<string>('');
+  const [isGeneratingRecipe, setIsGeneratingRecipe] = useState<boolean>(false);
+  const [aiError, setAiError] = useState<string>('');
+  const [generatedRecipe, setGeneratedRecipe] = useState<Recipe | null>(null);
 
-  const filteredRecipes = selectedCategory === 'all' 
+  // Search function that searches through title, ingredients, instructions, and categories
+  const searchRecipes = (query: string, recipeList: Recipe[]): Recipe[] => {
+    if (!query.trim()) return recipeList;
+    
+    const lowerQuery = query.toLowerCase();
+    return recipeList.filter(recipe => {
+      // Search in title
+      if (recipe.title.toLowerCase().includes(lowerQuery)) return true;
+      
+      // Search in ingredients
+      if (recipe.ingredients.some(ing => ing.toLowerCase().includes(lowerQuery))) return true;
+      
+      // Search in instructions
+      if (recipe.instructions.some(inst => inst.toLowerCase().includes(lowerQuery))) return true;
+      
+      // Search in categories
+      if (recipe.categories.some(cat => cat.toLowerCase().includes(lowerQuery))) return true;
+      
+      return false;
+    });
+  };
+
+  // Filter by category first, then by search query
+  const categoryFilteredRecipes = selectedCategory === 'all' 
     ? recipes 
     : recipes.filter(recipe => recipe.categories.includes(selectedCategory));
+
+  const filteredRecipes = searchRecipes(searchQuery, categoryFilteredRecipes);
 
   const handleCategoryClick = (categoryId: string, hasSubcategories?: boolean) => {
     if (hasSubcategories) {
@@ -340,6 +381,61 @@ export default function Home() {
     if (e.key === 'ArrowRight') navigateLightbox('next');
   };
 
+  const handleGenerateRecipe = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setIsGeneratingRecipe(true);
+    setAiError('');
+
+    try {
+      const response = await fetch('/api/generate-recipe', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          dessertType: aiDessertType,
+          ingredients: aiIngredients,
+          dietaryNotes: aiDietaryNotes,
+          language: 'es'
+        })
+      });
+
+      const data = (await response.json()) as GeneratedRecipeResponse & { error?: string };
+      if (!response.ok) {
+        setGeneratedRecipe(null);
+        setAiError(data.error || 'No se pudo generar la receta en este momento.');
+        return;
+      }
+
+      if (
+        !data.title ||
+        !Array.isArray(data.ingredients) ||
+        !Array.isArray(data.instructions) ||
+        !Array.isArray(data.categories)
+      ) {
+        setGeneratedRecipe(null);
+        setAiError('La respuesta del modelo no tuvo el formato esperado.');
+        return;
+      }
+
+      setGeneratedRecipe({
+        id: Date.now(),
+        icon: 'AI',
+        title: data.title,
+        time: data.time || 'N/A',
+        servings: data.servings || 'N/A',
+        ingredients: data.ingredients,
+        instructions: data.instructions,
+        categories: data.categories
+      });
+    } catch {
+      setGeneratedRecipe(null);
+      setAiError('Error de red. Intenta nuevamente.');
+    } finally {
+      setIsGeneratingRecipe(false);
+    }
+  };
+
   return (
     <>
       <header className="header">
@@ -347,6 +443,40 @@ export default function Home() {
           <div className="logo-section">
             <h1 className="main-title">🍰 La Dulce Vida By Lisbeth</h1>
             <p className="powered-by">Tu Libro de Postres Definitivo</p>
+          </div>
+          <div className="search-container">
+            <input
+              type="text"
+              className="search-input"
+              placeholder="🔍 Buscar recetas, ingredientes, instrucciones..."
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                // Scroll to recipes section when searching
+                if (e.target.value.trim()) {
+                  setTimeout(() => {
+                    const recipesSection = document.getElementById('recipes-section');
+                    if (recipesSection) {
+                      recipesSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }
+                  }, 100);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  setSearchQuery('');
+                }
+              }}
+            />
+            {searchQuery && (
+              <button
+                className="search-clear"
+                onClick={() => setSearchQuery('')}
+                aria-label="Limpiar búsqueda"
+              >
+                ×
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -369,6 +499,81 @@ export default function Home() {
           </div>
         </div>
       </main>
+
+      <section className="categories-section">
+        <div className="container">
+          <h2 className="section-title">Generador de Recetas con AI</h2>
+          <form onSubmit={handleGenerateRecipe} style={{ display: 'grid', gap: '12px', maxWidth: '720px', margin: '0 auto' }}>
+            <input
+              type="text"
+              className="search-input"
+              placeholder="Tipo de postre (ej: pastel, galletas, cheesecake)"
+              value={aiDessertType}
+              onChange={(e) => setAiDessertType(e.target.value)}
+            />
+            <input
+              type="text"
+              className="search-input"
+              placeholder="Ingredientes deseados (separados por coma)"
+              value={aiIngredients}
+              onChange={(e) => setAiIngredients(e.target.value)}
+            />
+            <input
+              type="text"
+              className="search-input"
+              placeholder="Notas dieteticas (ej: sin azucar, sin huevo)"
+              value={aiDietaryNotes}
+              onChange={(e) => setAiDietaryNotes(e.target.value)}
+            />
+            <button
+              type="submit"
+              className="category-card"
+              style={{ maxWidth: '320px', margin: '0 auto' }}
+              disabled={isGeneratingRecipe}
+            >
+              {isGeneratingRecipe ? 'Generando receta...' : 'Generar receta con AI'}
+            </button>
+          </form>
+
+          {aiError && (
+            <p style={{ textAlign: 'center', marginTop: '14px', color: '#c2185b', fontWeight: 600 }}>
+              {aiError}
+            </p>
+          )}
+
+          {generatedRecipe && (
+            <div style={{ marginTop: '28px' }}>
+              <h3 className="section-title" style={{ fontSize: '2rem', marginBottom: '24px' }}>
+                Receta Generada
+              </h3>
+              <div className="recipe-cards">
+                <div className="recipe-card">
+                  <div className="recipe-icon">{generatedRecipe.icon}</div>
+                  <h3>{generatedRecipe.title}</h3>
+                  <div className="recipe-details">
+                    <p className="recipe-time">Tiempo: {generatedRecipe.time}</p>
+                    <p className="recipe-servings">Porciones: {generatedRecipe.servings}</p>
+                  </div>
+                  <div className="recipe-content">
+                    <h4>Ingredientes:</h4>
+                    <ul>
+                      {generatedRecipe.ingredients.map((ingredient, idx) => (
+                        <li key={idx}>{ingredient}</li>
+                      ))}
+                    </ul>
+                    <h4>Instrucciones:</h4>
+                    <ol>
+                      {generatedRecipe.instructions.map((instruction, idx) => (
+                        <li key={idx}>{instruction}</li>
+                      ))}
+                    </ol>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
 
       <section className="gallery-section">
         <div className="container">
@@ -514,11 +719,19 @@ export default function Home() {
       <section id="recipes-section" className="recipes-section">
         <div className="container">
           <h2 className="section-title">
-            {selectedCategory === 'all' ? 'Featured Recipes' : `${categoryNameMap[selectedCategory] || 'Selected'} Recipes`}
+            {searchQuery 
+              ? `Resultados de búsqueda${filteredRecipes.length > 0 ? ` (${filteredRecipes.length})` : ''}`
+              : selectedCategory === 'all' 
+                ? 'Featured Recipes' 
+                : `${categoryNameMap[selectedCategory] || 'Selected'} Recipes`}
           </h2>
           {filteredRecipes.length === 0 ? (
             <div className="no-recipes">
-              <p>No recipes found in this category. More recipes coming soon!</p>
+              <p>
+                {searchQuery 
+                  ? `No se encontraron recetas que coincidan con "${searchQuery}". Intenta con otras palabras clave.`
+                  : 'No recipes found in this category. More recipes coming soon!'}
+              </p>
             </div>
           ) : (
             <div className="recipe-cards">
